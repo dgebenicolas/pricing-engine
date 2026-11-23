@@ -70,6 +70,10 @@ def lapse_from_config(cfg: list[dict] | None) -> Lapse | None:
     """YAML list of {from_year, to_year (optional), rate}; null means no lapses."""
     if cfg is None:
         return None
-    return BandedLapse(tuple(
-        LapseBand(int(b["from_year"]), b.get("to_year"), float(b["rate"])) for b in cfg
-    ))
+    return BandedLapse(tuple(_band(b) for b in cfg))
+
+
+def _band(b: dict) -> LapseBand:
+    """One YAML band; to_year may be missing (open-ended), else made an int."""
+    to = b.get("to_year")
+    return LapseBand(int(b["from_year"]), None if to is None else int(to), float(b["rate"]))

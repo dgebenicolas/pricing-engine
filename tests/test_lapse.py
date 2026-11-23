@@ -36,6 +36,13 @@ def test_none_config_means_no_lapse():
     assert lapse_from_config(None) is None
 
 
+def test_float_to_year_is_made_int():
+    lapse = lapse_from_config([{"from_year": 1, "to_year": 9.0, "rate": 0.05},
+                               {"from_year": 10, "rate": 0.1}])
+    assert lapse.bands[0].to_year == 9 and isinstance(lapse.bands[0].to_year, int)
+    np.testing.assert_array_equal(lapse.w_vector(10), [0.05] * 9 + [0.1])
+
+
 @pytest.mark.parametrize("bands", [
     (LapseBand(2, 5, 0.05),),                          # does not start at year 1
     (LapseBand(1, 5, 0.05), LapseBand(7, None, 0.1)),  # gap (year 6)

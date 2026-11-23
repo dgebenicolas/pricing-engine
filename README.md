@@ -4,7 +4,7 @@
 
 [![Open the app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://dhw-pricing-engine.streamlit.app)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
-![Tests](https://img.shields.io/badge/tests-202%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-203%20passing-brightgreen)
 ![Validated](https://img.shields.io/badge/validated%20against-DHW%20Ch.%2013-orange)
 
 ![Results tab: NPV, profit margin, IRR and the profit signature for whole life](docs/images/results.png)
@@ -118,7 +118,7 @@ with $Pr_0 = -E_0 - {}_0V$. The **profit signature** is $\Pi_t = {}_{t-1}p^{(00)
 - **Modular.** Each layer talks to the next through a typed interface. Add a new product, mortality table or reserve method without touching the engine.
 - **Config-driven.** No ages, rates or premiums are hardcoded. Everything lives in YAML and CSV files.
 - **One-way dependencies.** assumptions → products → engine → analysis → app. The app contains no actuarial maths.
-- **Tested.** 202 tests, most checked against published textbook values.
+- **Tested.** 203 tests, most checked against published textbook values.
 
 <details>
 <summary><b>📁 Project structure</b></summary>
@@ -132,7 +132,7 @@ pricing_engine/
 ├── app/           run-config loader + Streamlit UI
 └── config/        bases, mortality tables, model points, run presets
 scripts/           one-off SUSM table generator
-tests/             202 tests
+tests/             203 tests
 ```
 
 </details>
