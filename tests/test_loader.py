@@ -79,17 +79,19 @@ def test_unknown_names_raise():
 # --- analysis plugs straight in ---
 
 def test_tornado_from_config():
-    r = build_run(load_run("wl_dhw"))
-    T = tornado(r.evaluate, r.profit_basis, r.shocks)
+    cfg = load_run("wl_dhw")
+    r = build_run(cfg)
+    T = tornado(r.evaluate, r.profit_basis, cfg["shocks"])
     assert set(T.field) == {"mortality", "interest", "lapse", "expenses"}
     assert T.base[0] == pytest.approx(2938.26, abs=0.01)
 
 
 def test_spider_and_scenarios_from_config():
-    r = build_run(load_run("term_dhw"))
-    S = spider(r.evaluate, r.profit_basis, r.spider)
+    cfg = load_run("term_dhw")
+    r = build_run(cfg)
+    S = spider(r.evaluate, r.profit_basis, cfg["spider"])
     assert len(S) == 15                                                    # 3 fields x 5 sizes
-    T = scenarios(r.evaluate, r.profit_basis, r.scenarios)
+    T = scenarios(r.evaluate, r.profit_basis, cfg["scenarios"])
     assert list(T.scenario) == ["base", "adverse", "favorable"]
     assert T.value[0] == pytest.approx(74.13, abs=0.01)
 

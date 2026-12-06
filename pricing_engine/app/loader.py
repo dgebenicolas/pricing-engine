@@ -100,9 +100,6 @@ class Run:
     profit_basis: Basis
     risk_discount: float
     metric: Callable[[pd.DataFrame, float], float]
-    shocks: dict[str, tuple[float, float]]          # tornado
-    spider: dict[str, list[float]]
-    scenarios: dict[str, dict[str, float]]
 
     def ledger(self, profit_basis: Basis | None = None,
                model_point: ModelPoint | None = None) -> pd.DataFrame:
@@ -132,7 +129,4 @@ def build_run(cfg: dict) -> Run:
         profit_basis=_build_basis(cfg["profit_basis"]),
         risk_discount=float(cfg["risk_discount"]),
         metric=_pick(METRICS, cfg["metric"], "metric"),
-        shocks=dict(cfg["shocks"]),
-        spider=dict(cfg["spider"]),
-        scenarios=dict(cfg["scenarios"]),
     )
