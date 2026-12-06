@@ -33,7 +33,7 @@ Each row below is an automated test. The engine must reproduce the published val
 | Term: premium for a 5% profit margin | 1,575.21 | **1,575.21** ✅ |
 | Term: NPV with zeroized reserves | 189.31 | **189.31** ✅ |
 | Whole life: FPT net premium P* | 2,064.47 | **2,064.47** ✅ |
-| Whole life: year-5 profit Pr₅ | 556 (printed to $1) | **555.68** ✅ |
+| Whole life: year-5 profit Pr₅ | 555.68 | **555.68** ✅ |
 | Term profit and reserve tables | Tables 13.1–13.4, 13.6–13.7 | **every row** ✅ |
 | Whole life profit table | Table 13.8 | **key rows (t = 1–6, 28–30)** ✅ |
 

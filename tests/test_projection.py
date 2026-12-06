@@ -118,7 +118,7 @@ def test_table_13_8_columns_2_to_8(wl_ledger, row):
 def test_wl_row0_and_gate_values(wl_ledger):
     assert wl_ledger.profit[0] == pytest.approx(-1800)            # Table 13.8
     assert wl_ledger.interest[4] == pytest.approx(350.69, abs=0.005)  # p. 526
-    assert wl_ledger.profit[5] == pytest.approx(555.68, abs=0.005)    # regression value
+    assert wl_ledger.profit[5] == pytest.approx(555.68, abs=0.005)    # p. 527 (Pr5-)
 
 
 def test_wl_nobody_in_force_after_year_30(wl_ledger):

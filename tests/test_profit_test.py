@@ -53,7 +53,8 @@ def test_profit_margin(L):
     assert profit_margin(L, R) == pytest.approx(0.0077, abs=0.00005)
 
 
-# --- Effect of reserves: p. 522 ---
+# --- Effect of reserves: 270.39 on p. 522; 248.30 from the term design notes,
+#     checked by hand from Table 13.1 (reserves cost nothing when r = earned rate) ---
 
 def test_npv_without_reserves():
     assert npv(term_ledger(method=NoReserve()), R) == pytest.approx(270.39, abs=0.01)

@@ -41,7 +41,7 @@ def test_h_vector_shorter_than_list(product):
 
 
 def test_cash_value_year5_dhw(product, mp):
-    # 5V = 7504.02 (DHW p. 526); other reserves irrelevant to this check.
+    # 5V = 7504.02 (DHW p. 527); other reserves irrelevant to this check.
     V = np.zeros(72)
     V[5] = 7504.02
     s = product.policy_schedule(mp, V)

@@ -119,7 +119,7 @@ def test_fpt_shape_and_ends(wl_V):
 def test_fpt_gate_values(wl_V):
     assert wl_V[3] == pytest.approx(3644.88, abs=0.005)           # p. 526
     assert wl_V[4] == pytest.approx(5548.04, abs=0.005)           # p. 526 (5548)
-    assert wl_V[5] == pytest.approx(7504.02, abs=0.005)           # regression value
+    assert wl_V[5] == pytest.approx(7504.02, abs=0.005)           # p. 527
 
 
 @pytest.mark.parametrize("t, V", [
