@@ -16,8 +16,12 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from pricing_engine.analysis.esg import make_rate_paths
 from pricing_engine.analysis.profit_test import solve_premium
 from pricing_engine.analysis.sensitivity import SHOCKS, scenarios, spider, tornado
+from pricing_engine.analysis.stochastic import (
+    percentile_bands, signature_paths, stochastic_values, summary_table,
+)
 from pricing_engine.app.loader import METRICS, PRODUCTS, RESERVE_METHODS, build_run, load_run
 from pricing_engine.assumptions.mortality import MortalityTable
 from pricing_engine.config_loader import CONFIG_DIR
@@ -248,6 +252,75 @@ def scenarios_editor(named: dict, key: str) -> dict:
     return result
 
 
+# --- stochastic tab helpers ---
+
+STRESS_FIELDS = [f for f in SHOCKS if f != "interest"]   # the rate paths replace interest
+
+
+def stress_editor(stresses: dict, key: str) -> dict:
+    df = pd.DataFrame([{"Assumption": f, "Size ×": s} for f, s in stresses.items()],
+                      columns=["Assumption", "Size ×"])
+    out = st.data_editor(df, num_rows="dynamic", hide_index=True, key=key, width="stretch",
+                         column_config={
+        "Assumption": st.column_config.SelectboxColumn(options=STRESS_FIELDS, required=True),
+        "Size ×": st.column_config.NumberColumn(min_value=0.0, step=0.05, required=True)})
+    return {r["Assumption"]: float(r["Size ×"]) for _, r in out.dropna().iterrows()}
+
+
+def stochastic_editor(sc: dict, key: str, basis_rate: float) -> dict:
+    """Advanced settings, pre-filled from the YAML block; returns an edited copy."""
+    out = dict(sc)
+    with st.expander("Advanced"):
+        c1, c2 = st.columns(2)
+        out["n_scenarios"] = int(c1.number_input(
+            "Scenarios N", value=int(sc["n_scenarios"]), min_value=1, step=100, key=f"{key}_n"))
+        random_seed = c2.checkbox("Random seed", value=sc.get("seed") is None, key=f"{key}_rs",
+                                  help="Ticked: new random paths on every run.")
+        out["seed"] = None if random_seed else int(c2.number_input(
+            "Seed", value=int(sc.get("seed") or 0), step=1, key=f"{key}_seed"))
+        out["sigma"] = pct_input("Volatility σ (%, log scale)", sc["sigma"], f"{key}_sig",
+                                 where=c1, help="Sd of log(1 + i). GoC 10-year yields "
+                                                "2000–2025 give 1.37%.")
+        use_basis = c2.checkbox("Mean rate = profit basis rate", key=f"{key}_usepb",
+                                value=sc.get("mean_rate") is None)
+        out["mean_rate"] = None if use_basis else pct_input(
+            "Mean rate (%)", sc.get("mean_rate") or basis_rate, f"{key}_mean", where=c2)
+        out["cte_level"] = st.slider("CTE level α", 0.0, 0.99, float(sc.get("cte_level", 0.80)),
+                                     0.01, key=f"{key}_cte",
+                                     help="CTE = average of the worst (1 − α) share of outcomes.")
+        stressed = st.toggle("Stresses (same rate paths for every row)",
+                             value=bool(sc.get("stresses")), key=f"{key}_str_on")
+        out["stresses"] = stress_editor(sc.get("stresses") or {}, f"{key}_str") if stressed else {}
+    return out
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def stochastic_results(cfg: dict):
+    """The slow part, cached on the whole cfg (the CTE level is taken out before)."""
+    run = build_run(cfg)
+    n_years = len(run.ledger()) - 1                      # ledger rows t = 0..n
+    sc = cfg["stochastic"]
+    paths = make_rate_paths(sc, run.profit_basis, n_years)
+    values = stochastic_values(run.evaluate, run.profit_basis, paths, sc.get("stresses", {}))
+    sigs = signature_paths(lambda b: run.ledger(profit_basis=b), run.profit_basis, paths)
+    return paths, values, sigs
+
+
+def fan_chart(bands: pd.DataFrame, y_title: str, y_format: str, ref: str | None = None):
+    """5–95 and 25–75 bands, median line, optional dashed reference column."""
+    base = alt.Chart(bands).encode(x=alt.X("t:Q", title="t", axis=alt.Axis(format="d")))
+    y_axis = alt.Axis(format=y_format)
+    chart = (base.mark_area(color=BLUE, opacity=0.15).encode(
+                 y=alt.Y("p5:Q", title=y_title, axis=y_axis), y2="p95:Q")
+             + base.mark_area(color=BLUE, opacity=0.35).encode(y="p25:Q", y2="p75:Q")
+             + base.mark_line(color=BLUE, strokeWidth=2).encode(
+                 y="p50:Q", tooltip=["t"] + [alt.Tooltip(f"{c}:Q", format=y_format)
+                                             for c in ["p5", "p25", "p50", "p75", "p95"]]))
+    if ref:
+        chart += base.mark_line(color=GRAY, strokeDash=[6, 4], strokeWidth=2).encode(y=f"{ref}:Q")
+    return chart.properties(height=280)
+
+
 # --- page ---
 
 st.set_page_config(page_title="Pricing engine", layout="wide")
@@ -293,8 +366,8 @@ with st.sidebar:
     cfg["risk_discount"] = pct_input("Risk discount rate r (%)", cfg["risk_discount"], f"{k}_r",
                                      help="Hurdle rate used to discount profits. Not a basis.")
 
-tab_bases, tab_results, tab_solver, tab_sens = st.tabs(
-    ["Assumptions", "Results", "Premium solver", "Sensitivity"])
+tab_bases, tab_results, tab_solver, tab_sens, tab_stoch = st.tabs(
+    ["Assumptions", "Results", "Premium solver", "Sensitivity", "Stochastic"])
 
 with tab_bases:
     left, right = st.columns(2)
@@ -398,6 +471,68 @@ with tab_solver:
             st.success(f"Premium P = {P:,.2f} gives {metric_name} = {shown}")
         except ValueError as e:
             st.error(str(e))
+
+with tab_stoch:
+    st.caption("Random annual rates replace the profit basis interest, one profit test per "
+               "path. Reserves stay on the reserve basis; profits are discounted at r.")
+    has_block = bool(cfg["stochastic"])
+    on = st.toggle("Run stochastic test", value=False, key=f"{k}_st_on", disabled=not has_block)
+    if not has_block:
+        st.info("This run's YAML has no stochastic: block, so there is nothing to run.")
+    elif on:
+        sc = stochastic_editor(cfg["stochastic"], f"{k}_st",
+                               basis_rate=float(run.profit_basis.i(1)[0]))
+        cte_level = sc.pop("cte_level")                  # not in the cache key: re-summarise only
+        try:
+            with st.spinner(f"Running {sc['n_scenarios']:,} scenarios…"):
+                paths, values, sigs = stochastic_results({**cfg, "stochastic": sc})
+            table = summary_table(run.measure(ledger), values, cte_level)
+        except (ValueError, TypeError, ArithmeticError) as e:
+            st.error(f"Can't run the stochastic test: {e}")
+        else:
+            fmt = METRIC_FORMATS[cfg["metric"]]
+            st.subheader(f"{metric_name}: deterministic vs stochastic")
+            shown_table = table.rename(columns={
+                "scenario": "Scenario", "mean": "Mean", "sd": "SD", "p_loss": "P(loss)",
+                "var": f"VaR {cte_level:.0%}", "cte": f"CTE {cte_level:.0%}"})
+            st.dataframe(shown_table.style.format(
+                {c: fmt for c in shown_table.columns[1:] if c != "P(loss)"}
+                | {"P(loss)": "{:.1%}"}, na_rep=""), hide_index=True, width="stretch")
+            st.caption("All rows use the same rate paths (common random numbers).")
+
+            st.subheader(f"Distribution of {metric_name} (stochastic base)")
+            base_row, det_row = table.iloc[1], table.iloc[0]
+            marks = pd.DataFrame({
+                "line": ["Deterministic", "Mean", f"VaR {cte_level:.0%}", f"CTE {cte_level:.0%}"],
+                "x": [det_row["mean"], base_row["mean"], base_row["var"], base_row["cte"]]})
+            hist = alt.Chart(pd.DataFrame({"value": values["Stochastic base"]})).mark_bar(
+                color=BLUE, opacity=0.7).encode(
+                x=alt.X("value:Q", bin=alt.Bin(maxbins=40), title=metric_name),
+                y=alt.Y("count():Q", title="paths"))
+            rules = alt.Chart(marks).mark_rule(strokeWidth=2).encode(
+                x="x:Q",
+                color=alt.Color("line:N", title=None, sort=list(marks.line),
+                                scale=alt.Scale(domain=list(marks.line),
+                                                range=[GRAY, PALETTE[2], ORANGE, PALETTE[7]])),
+                tooltip=["line", alt.Tooltip("x:Q", format=fmt.strip("{}:"))])
+            st.altair_chart(hist + rules, width="stretch")
+
+            rates = percentile_bands(paths)                   # t = 1..n
+            rates["profit basis"] = run.profit_basis.i(len(rates))
+            st.subheader("Simulated interest rates")
+            st.altair_chart(fan_chart(rates[rates.t <= max(last, 1)], "rate", ".1%",
+                                      ref="profit basis"), width="stretch")
+            st.caption("Bands: 5–95th and 25–75th percentiles; line: median; "
+                       "dashed: profit basis rate.")
+
+            st.subheader("Profit signature Πₜ")
+            sig = percentile_bands(sigs, first_t=0)           # t = 0..n
+            st.altair_chart(fan_chart(sig[sig.t <= last], "Πₜ", ",.0f"), width="stretch")
+            st.caption("Stochastic base paths. Bands: 5–95th and 25–75th percentiles; "
+                       "line: median.")
+    else:
+        st.caption("Off: nothing stochastic runs. Switch on to simulate "
+                   f"{cfg['stochastic']['n_scenarios']:,} rate paths.")
 
 with tab_sens:
     try:

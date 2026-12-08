@@ -1,9 +1,15 @@
 """Phase 4: helpers behind the Stochastic tab, and the tab itself."""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
 
+import pricing_engine.analysis.esg as esg
+import pricing_engine.analysis.stochastic as stochastic
 from pricing_engine.analysis.esg import IndependentLognormal
 from pricing_engine.analysis.stochastic import (
     percentile_bands, signature_paths, stochastic_table, stochastic_values, summary_table,
@@ -45,3 +51,60 @@ def test_split_matches_table():
     split = summary_table(run.evaluate(run.profit_basis), values, 0.80)
     pd.testing.assert_frame_equal(
         split, stochastic_table(run.evaluate, run.profit_basis, paths, stresses, 0.80))
+
+
+# --- the Stochastic tab (Streamlit AppTest) ---
+
+APP = str(Path(__file__).parents[1] / "pricing_engine" / "app" / "streamlit_app.py")
+
+
+def start(preset):
+    st.cache_data.clear()                               # no results left over from other tests
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.sidebar.selectbox[0].select(preset).run()
+    return at
+
+
+def switch_on(at, preset, n=200):
+    at.toggle(key=f"{preset}_st_on").set_value(True).run()
+    at.number_input(key=f"{preset}_st_n").set_value(n).run()
+    return at
+
+
+def stoch_table(at):
+    return next(d.value for d in at.dataframe if "P(loss)" in d.value.columns)
+
+
+@pytest.mark.parametrize("preset", ["term_dhw", "wl_dhw"])
+def test_stochastic_off_by_default(preset, monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("stochastic code ran with the toggle off")
+    monkeypatch.setattr(esg, "make_rate_paths", boom)
+    monkeypatch.setattr(stochastic, "run_stochastic", boom)
+    at = start(preset)
+    assert not at.exception and not at.error
+    r = build_run(load_run(preset))                     # plain flow: nothing stochastic either
+    assert np.isfinite(r.evaluate(r.profit_basis))
+
+
+def test_stochastic_tab_runs():
+    at = switch_on(start("term_dhw"), "term_dhw")
+    assert not at.exception and not at.error
+    assert list(stoch_table(at).Scenario) == [
+        "Deterministic base", "Stochastic base", "mortality x1.1", "expenses x1.1"]
+
+
+def test_cte_change_does_not_rerun(monkeypatch):
+    calls = []
+    real = stochastic.stochastic_values
+    monkeypatch.setattr(stochastic, "stochastic_values",
+                        lambda *a, **kw: calls.append(1) or real(*a, **kw))
+    at = switch_on(start("term_dhw"), "term_dhw")
+    before = stoch_table(at)
+    n_calls = len(calls)
+    at.slider(key="term_dhw_st_cte").set_value(0.95).run()
+    after = stoch_table(at)
+    assert len(calls) == n_calls                        # cached: no new profit tests
+    assert not at.exception and not at.error
+    assert after.iloc[1, -1] != before.iloc[1, -1]      # CTE column changed
