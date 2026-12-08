@@ -16,6 +16,9 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import ArrayLike
 
+from pricing_engine.assumptions.basis import Basis
+from pricing_engine.assumptions.interest import FlatRate
+
 
 class ScenarioGenerator(Protocol):
     """Anything that can produce yearly rate paths."""
@@ -67,3 +70,33 @@ class IndependentLognormal:
 def calibrate_lognormal_sigma(rates: ArrayLike) -> float:
     """Sample sd (ddof = 1) of log(1 + i) for historical annual rates."""
     return float(np.std(np.log1p(np.asarray(rates, dtype=float)), ddof=1))
+
+
+# --- config wiring (same pattern as tornado: plain dict + profit basis in) ---
+
+SCENARIO_MODELS = {"independent_lognormal": IndependentLognormal}
+
+
+def make_rate_paths(stoch_cfg: dict, profit_basis: Basis, n_years: int) -> np.ndarray:
+    """The run YAML's stochastic: block -> (n_scenarios x n_years) rate paths, generated once.
+
+    mean_rate: null means the profit basis rate (needs a FlatRate; a
+    year-by-year curve has no single rate, so set mean_rate explicitly).
+    seed: null or missing means random.
+    n_years is the number of policy years in the base projection, e.g.
+    len(run.ledger()) - 1 (the ledger has rows t = 0..n). Extra years are
+    harmless: RatesByYear.rates(n) uses only the first n.
+    stoch_cfg is copied, never changed.
+    """
+    params = dict(stoch_cfg)
+    model = params.get("model")
+    if model not in SCENARIO_MODELS:
+        raise ValueError(f"unknown scenario model {model!r}; choose from {list(SCENARIO_MODELS)}")
+    if int(params["n_scenarios"]) <= 0:
+        raise ValueError("n_scenarios must be > 0")
+    if params.get("mean_rate") is None:
+        if not isinstance(profit_basis.interest, FlatRate):
+            raise ValueError("profit basis has year-by-year rates; set mean_rate explicitly")
+        params["mean_rate"] = profit_basis.interest.rate
+    generator = SCENARIO_MODELS[model].from_dict(params)
+    return generator.generate(int(params["n_scenarios"]), n_years, params.get("seed"))
