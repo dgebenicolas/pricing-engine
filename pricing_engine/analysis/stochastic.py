@@ -26,7 +26,9 @@ from pricing_engine.assumptions.interest import RatesByYear
 # --- runner ---
 
 def with_rate_path(basis: Basis, path: ArrayLike) -> Basis:
-    """Copy of the basis earning path[t-1] in policy year t (the stochastic sibling of shock()).
+    """Copy of the basis with its interest replaced by this path's rates
+    (FlatRate -> RatesByYear): first rate for year 1, second for year 2, ...
+    The stochastic sibling of shock().
 
     Mortality, lapse and expenses are unchanged. The path must cover the
     projection term: RatesByYear.rates(n) raises if it is shorter than n.
