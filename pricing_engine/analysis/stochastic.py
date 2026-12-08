@@ -115,7 +115,47 @@ def summarize(values: ArrayLike, cte_level: float = 0.80) -> StochasticSummary:
     )
 
 
-# --- comparison table ---
+# --- comparison table: run once (slow), summarise any number of times (fast) ---
+
+def stochastic_values(
+    evaluate: Callable[[Basis], float],
+    profit_basis: Basis,
+    rate_paths: np.ndarray,
+    stresses: dict[str, float],
+) -> dict[str, np.ndarray]:
+    """Metric values per row: "Stochastic base", then one row per stress {field: size}.
+
+    Common random numbers: every row reuses the SAME rate_paths, so
+    differences between rows come from the stress, not from new random
+    draws. Stresses use shock() (sizes as in sensitivity.py). interest is
+    not allowed: the rate paths replace the profit basis interest, so an
+    interest shock would be overwritten.
+    """
+    if "interest" in stresses:
+        raise ValueError("interest cannot be a stress: the rate paths replace the "
+                         "profit basis interest; use mortality, lapse or expenses")
+    values = {"Stochastic base": run_stochastic(evaluate, profit_basis, rate_paths)}
+    for field, size in stresses.items():
+        values[f"{field} x{size}"] = run_stochastic(
+            evaluate, shock(profit_basis, field, size), rate_paths)
+    return values
+
+
+def summary_table(
+    deterministic_value: float,
+    values: dict[str, np.ndarray],
+    cte_level: float = 0.80,
+) -> pd.DataFrame:
+    """Deterministic row first (value under mean, other columns NaN), then one
+    summarised row per entry of values. Cheap: no profit tests are run here."""
+    rows = [{"scenario": "Deterministic base", "mean": deterministic_value,
+             "sd": np.nan, "p_loss": np.nan, "var": np.nan, "cte": np.nan}]
+    for name, v in values.items():
+        s = summarize(v, cte_level)
+        rows.append({"scenario": name, "mean": s.mean, "sd": s.sd,
+                     "p_loss": s.p_loss, "var": s.var, "cte": s.cte})
+    return pd.DataFrame(rows)
+
 
 def stochastic_table(
     evaluate: Callable[[Basis], float],
@@ -124,27 +164,38 @@ def stochastic_table(
     stresses: dict[str, float],
     cte_level: float = 0.80,
 ) -> pd.DataFrame:
-    """Deterministic base, stochastic base, then one row per stress {field: size}.
+    """Deterministic base, stochastic base, then one row per stress (see stochastic_values)."""
+    return summary_table(evaluate(profit_basis),
+                         stochastic_values(evaluate, profit_basis, rate_paths, stresses),
+                         cte_level)
 
-    Common random numbers: every stochastic row reuses the SAME rate_paths,
-    so differences between rows come from the stress, not from new random
-    draws. Stresses use shock() (sizes as in sensitivity.py). interest is
-    not allowed: the rate paths replace the profit basis interest, so an
-    interest shock would be overwritten.
-    The deterministic row shows its value under mean; the other columns are NaN.
+
+# --- inputs for the fan charts ---
+
+def signature_paths(
+    ledger_fn: Callable[[Basis], pd.DataFrame],
+    profit_basis: Basis,
+    rate_paths: np.ndarray,
+) -> np.ndarray:
+    """Profit signature per rate path, shape (N, n + 1): columns t = 0..n as in the ledger.
+
+    ledger_fn maps a profit basis to a ledger (e.g. lambda b: run.ledger(profit_basis=b)).
     """
-    if "interest" in stresses:
-        raise ValueError("interest cannot be a stress: the rate paths replace the "
-                         "profit basis interest; use mortality, lapse or expenses")
+    return np.array([ledger_fn(with_rate_path(profit_basis, p))["signature"].to_numpy()
+                     for p in rate_paths])
 
-    def row(name: str, basis: Basis) -> dict:
-        s = summarize(run_stochastic(evaluate, basis, rate_paths), cte_level)
-        return {"scenario": name, "mean": s.mean, "sd": s.sd,
-                "p_loss": s.p_loss, "var": s.var, "cte": s.cte}
 
-    rows = [{"scenario": "Deterministic base", "mean": evaluate(profit_basis),
-             "sd": np.nan, "p_loss": np.nan, "var": np.nan, "cte": np.nan},
-            row("Stochastic base", profit_basis)]
-    for field, size in stresses.items():
-        rows.append(row(f"{field} x{size}", shock(profit_basis, field, size)))
-    return pd.DataFrame(rows)
+def percentile_bands(
+    values: np.ndarray,
+    percentiles: tuple[float, ...] = (5, 25, 50, 75, 95),
+    first_t: int = 1,
+) -> pd.DataFrame:
+    """Percentiles across scenarios for each column (year) of an (N x m) array.
+
+    Columns: t (first_t, first_t + 1, ...), then p5, p25, ... One row per year.
+    Rates start at t = 1; signatures start at t = 0.
+    """
+    q = np.percentile(np.asarray(values, dtype=float), percentiles, axis=0)
+    out = pd.DataFrame({f"p{p:g}": row for p, row in zip(percentiles, q)})
+    out.insert(0, "t", np.arange(first_t, first_t + out.shape[0]))
+    return out
