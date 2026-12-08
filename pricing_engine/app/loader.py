@@ -79,6 +79,7 @@ def load_run(name: str) -> dict:
         "shocks": {field: tuple(s) for field, s in (cfg.get("shocks") or {}).items()},
         "spider": {field: list(s) for field, s in (cfg.get("spider") or {}).items()},
         "scenarios": {name: dict(m) for name, m in (cfg.get("scenarios") or {}).items()},
+        "stochastic": dict(cfg.get("stochastic") or {}),
     }
 
 

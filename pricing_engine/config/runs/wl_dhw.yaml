@@ -24,3 +24,17 @@ spider:                           # field: [sizes...]
 scenarios:                        # name: {field: size, ...} applied together
   adverse: {mortality: 1.1, lapse: 1.5, expenses: 1.1, interest: -0.01}
   favorable: {mortality: 0.9, lapse: 0.5, expenses: 0.9, interest: 0.01}
+
+# Stochastic interest test (optional; delete the block to switch it off).
+# Random annual rates replace ONLY the profit basis interest.
+stochastic:
+  model: independent_lognormal
+  mean_rate: null                 # null -> profit basis rate
+  sigma: 0.014                    # GoC 10y, 2000-2025, log scale
+  n_scenarios: 1000
+  seed: 42                        # null -> random
+  cte_level: 0.80
+  stresses:                       # {field: size}; interest not allowed
+    mortality: 1.10
+    lapse: 1.10
+    expenses: 1.10
